@@ -1,0 +1,13 @@
+# Secrets & environment
+# added env for reference pls dont add if you share this code to others 
+
+# Persistent runtime data & logs
+data/
+*.log
+death_log.txt
+
+# Git & dependencies
+.git/
+.gitignore
+node_modules/
+npm-debug.log*

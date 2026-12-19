@@ -1,0 +1,19 @@
+{
+  "name": "mineflayer-bot-manager",
+  "version": "1.0.0",
+  "description": "Dockerized web-based launcher and manager for multi-IP Mineflayer bots",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "worker": "node bot-worker.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mineflayer": "^4.23.0",
+    "mineflayer-pathfinder": "^2.4.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

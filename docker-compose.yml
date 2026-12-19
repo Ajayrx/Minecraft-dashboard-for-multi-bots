@@ -1,0 +1,27 @@
+services:
+  bot-manager:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mineflayer-bot-manager
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Safe default: bind dashboard to localhost only (use SSH tunnel, reverse proxy,
+    # or replace 127.0.0.1 with your Tailscale IP e.g. "100.x.y.z:${PORT:-3000}:${PORT:-3000}").
+    # Only use "${PORT:-3000}:${PORT:-3000}" if intentionally exposing on all interfaces.
+    ports:
+      - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
+    # For multi-IP Linux / AWS EC2 servers binding multiple secondary private/Elastic IPs
+    # via BIND_IPS: comment out "ports:" above and uncomment "network_mode: host" below.
+    # Also set HOST=127.0.0.1 (or your Tailscale IP) in .env when using network_mode: host.
+    # network_mode: host
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - DATA_DIR=/data
+    volumes:
+      - ./data:/data

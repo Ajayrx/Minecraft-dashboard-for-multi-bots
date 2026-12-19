@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>MINEFLEET X SHERDIL — Bot Fleet Manager</title>
+    <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+    <div class="bg-ambient" aria-hidden="true"></div>
+
+    <!-- Compact Top Navigation Bar -->
+    <header class="navbar">
+        <div class="nav-left">
+            <div class="brand">
+                <div class="brand-cube" aria-hidden="true">
+                    <svg viewBox="0 0 36 36" width="22" height="22" fill="none">
+                        <polygon points="18,3 32,10.5 18,18 4,10.5" fill="#FFFFFF" />
+                        <polygon points="4,10.5 18,18 18,33 4,25.5" fill="#52525B" />
+                        <polygon points="32,10.5 18,18 18,33 32,25.5" fill="#27272A" />
+                        <polygon points="4,10.5 18,18 18,22.5 4,15" fill="#A1A1AA" />
+                        <polygon points="32,10.5 18,18 18,22.5 32,15" fill="#71717A" />
+                    </svg>
+                </div>
+                <span class="brand-title">MINEFLEET X SHERDIL</span>
+            </div>
+            <div class="nav-divider" aria-hidden="true"></div>
+            <nav class="nav-tabs" aria-label="Primary Navigation">
+                <button type="button" class="nav-tab is-active" data-view="dashboard">
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M1.5 1.5h5v5h-5v-5zm8 0h5v5h-5v-5zm-8 8h5v5h-5v-5zm8 0h5v5h-5v-5z"/></svg>
+                    <span>Dashboard</span>
+                </button>
+                <button type="button" class="nav-tab" data-view="console">
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6l2.5 2-2.5 2M8 10h3.5"/></svg>
+                    <span>Console</span>
+                </button>
+                <button type="button" class="nav-tab" data-view="settings">
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3"/></svg>
+                    <span>Settings</span>
+                </button>
+            </nav>
+        </div>
+
+        <div class="nav-right">
+            <button
+                type="button"
+                id="themeToggleBtn"
+                class="btn btn-ghost btn-xs theme-toggle-btn"
+                title="Switch Light / Dark Theme"
+                aria-label="Toggle Light or Dark Theme"
+            >
+                <svg class="icon-sun" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <circle cx="8" cy="8" r="3" />
+                    <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+                </svg>
+                <svg class="icon-moon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <path d="M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.7 5.7 0 1 0 7 7z" />
+                </svg>
+            </button>
+            <button type="button" id="logoutBtn" class="btn btn-ghost btn-xs" title="Sign Out">Logout</button>
+        </div>
+    </header>
+
+    <!-- Main Dashboard Frame (100vh zero-scroll on desktop) -->
+    <div class="shell" data-active-view="dashboard">
+        <!-- Left Sidebar: BOT LAUNCHER + Vertical IP CAPACITY -->
+        <aside class="sidebar-col" data-section="sidebar">
+            <section class="glass-card launcher-card" data-section="deployer" aria-label="Bot Launcher">
+                <div class="section-title-row launcher-title">
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9.8 2.2c2.2 0 4 1.8 4 4-1.4 2.4-3.4 4.4-5.8 5.8L4.2 8.2C5.6 5.8 7.6 3.6 9.8 2.2z"/><path d="M4.2 11.8L2 14l2.2-.4"/></svg>
+                    <h2>BOT LAUNCHER</h2>
+                </div>
+
+                <form id="launchForm" class="launcher-form" autocomplete="off">
+                    <div class="field">
+                        <div class="field-head">
+                            <label for="targetServerInput">Target Server</label>
+                            <button type="button" id="useDefaultServerBtn" class="mini-link" title="Fill saved Default Server">Use Default</button>
+                        </div>
+                        <input
+                            id="targetServerInput"
+                            type="text"
+                            placeholder="mc.example.com:25565"
+                            required
+                        />
+                    </div>
+
+                    <div class="field">
+                        <div class="field-head">
+                            <label id="botNameLabel" for="botNameInput">Bot Name</label>
+                            <span id="batchPreview" class="mini-tag mono hidden">Bot_01 .. Bot_03</span>
+                        </div>
+                        <input
+                            id="botNameInput"
+                            type="text"
+                            placeholder=""
+                            maxlength="16"
+                            required
+                        />
+                    </div>
+
+                    <div class="field">
+                        <span class="field-label">Account Type</span>
+                        <div id="botAuthToggle" class="auth-toggle" role="group" aria-label="Account Type">
+                            <button type="button" class="auth-toggle-btn is-active" data-auth="offline" aria-pressed="true">Offline (Cracked)</button>
+                            <button type="button" class="auth-toggle-btn" data-auth="microsoft" aria-pressed="false">Microsoft (Premium)</button>
+                        </div>
+                        <span id="botMsaHelper" class="field-hint hidden">You'll get a one-time microsoft.com/link code in the bot's Console.</span>
+                    </div>
+
+                    <div id="botPasswordField" class="field">
+                        <label for="botPassword">Password</label>
+                        <div class="password-wrap">
+                            <input
+                                id="botPassword"
+                                name="password"
+                                type="password"
+                                placeholder=""
+                            />
+                            <button type="button" id="togglePasswordBtn" class="btn-icon" title="Show/Hide Password">Show</button>
+                        </div>
+                        <label class="checkbox-label remember-check">
+                            <input type="checkbox" id="rememberPasswordCheckbox" checked />
+                            Remember password locally (encrypted)
+                        </label>
+                    </div>
+
+                    <div class="field slider-field">
+                        <div class="slider-head">
+                            <label for="batchCountSlider">Quantity</label>
+                            <span id="batchCountBadge" class="qty-readout mono">1 BOT</span>
+                        </div>
+                        <input
+                            id="batchCountSlider"
+                            type="range"
+                            min="1"
+                            max="10"
+                            value="1"
+                            class="mono-slider"
+                        />
+                        <div class="slider-ticks mono">
+                            <span>1</span>
+                            <span>3</span>
+                            <span>5</span>
+                            <span>10</span>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label for="bindIpSelect">Outbound IP</label>
+                        <select id="bindIpSelect" name="bindIp"></select>
+                    </div>
+
+                    <button type="submit" id="launchBtn" class="btn btn-cta">
+                        <span id="launchBtnLabel">LAUNCH 1 BOT</span>
+                    </button>
+                </form>
+
+                <div class="fleet-secondary-row">
+                    <button type="button" id="stopFleetBtn" class="btn btn-fleet-secondary">
+                        <span class="dot-muted-red" aria-hidden="true"></span>
+                        Stop Fleet
+                    </button>
+                    <button type="button" id="restartFleetBtn" class="btn btn-fleet-secondary">
+                        <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.7h-2.7"/></svg>
+                        Restart Fleet
+                    </button>
+                </div>
+                <button type="button" id="startAllBtn" class="btn btn-fleet-startall">
+                    Start All Saved
+                </button>
+
+                <div id="launchAlert" class="alert hidden" role="alert"></div>
+            </section>
+
+            <!-- Vertical IP Capacity Stack (Directly Below Bot Launcher) -->
+            <section class="glass-card ip-sidebar-card" data-section="ips" aria-label="IP Capacity Meter">
+                <div class="ip-sidebar-head">
+                    <div class="section-title-row">
+                        <h2>IP CAPACITY</h2>
+                        <span id="perIpLimitBadge" class="mini-pill mono">10/IP</span>
+                    </div>
+                    <button type="button" id="rescanIpsBtn" class="btn btn-ghost btn-xs">Rescan</button>
+                </div>
+                <div id="ipMeterGrid" class="ip-vertical-list"></div>
+            </section>
+        </aside>
+
+        <!-- Main Right Content Area -->
+        <main class="main-col">
+            <!-- Ultra-Slim Horizontal 4 KPI Cards (~52px) -->
+            <section class="kpi-grid" data-section="kpis" aria-label="Fleet Metrics">
+                <article class="glass-card kpi-card">
+                    <div class="kpi-row">
+                        <span class="kpi-label">Active Bots</span>
+                        <div class="kpi-right">
+                            <span class="kpi-big mono" id="kpiActiveCount">0</span>
+                            <span class="kpi-denom mono" id="kpiTotalCap">/ 0</span>
+                            <span class="kpi-mini mono" id="kpiBotsPct">0%</span>
+                        </div>
+                    </div>
+                    <div class="kpi-bar-track">
+                        <div id="kpiBotsBar" class="kpi-bar-fill"></div>
+                    </div>
+                </article>
+
+                <article class="glass-card kpi-card">
+                    <div class="kpi-row">
+                        <span class="kpi-label">Success Rate</span>
+                        <div class="kpi-right">
+                            <span class="kpi-big mono" id="kpiConnRate">0%</span>
+                            <span class="kpi-mini mono" id="kpiOnlineMini">0 online</span>
+                        </div>
+                    </div>
+                    <div class="kpi-bar-track">
+                        <div id="kpiSuccessBar" class="kpi-bar-fill"></div>
+                    </div>
+                </article>
+
+                <article class="glass-card kpi-card">
+                    <div class="kpi-row">
+                        <span class="kpi-label">Memory / CPU</span>
+                        <div class="kpi-right">
+                            <span class="kpi-big mono" id="kpiHostRam">0.0 GB</span>
+                            <span class="kpi-denom mono" id="kpiHostRamTotal">/ 0 GB</span>
+                            <span class="kpi-mini mono" id="kpiCpuMini">0%</span>
+                        </div>
+                    </div>
+                    <div class="kpi-bar-track">
+                        <div id="kpiRamFill" class="kpi-bar-fill"></div>
+                    </div>
+                </article>
+
+                <article class="glass-card kpi-card">
+                    <div class="kpi-row">
+                        <span class="kpi-label">Outbound IPs</span>
+                        <div class="kpi-right">
+                            <span class="kpi-big mono" id="kpiIpsHealthy">0/0</span>
+                            <span class="kpi-mini mono" id="kpiIpsSub">Ready</span>
+                        </div>
+                    </div>
+                    <div class="kpi-bar-track">
+                        <div id="kpiIpBar" class="kpi-bar-fill kpi-bar-fill-full"></div>
+                    </div>
+                </article>
+            </section>
+
+            <!-- 5x6 ACTIVE FLEET LIST (30 Slots, Zero Scroll) -->
+            <section class="glass-card fleet-panel" data-section="fleet" aria-label="Active Fleet List">
+                <div class="card-head compact-head">
+                    <div class="section-title-row">
+                        <svg viewBox="0 0 16 16" width="12" height="12" fill="#E4E4E7" aria-hidden="true"><path d="M1.5 1.5h5v5h-5v-5zm8 0h5v5h-5v-5zm-8 8h5v5h-5v-5zm8 0h5v5h-5v-5z"/></svg>
+                        <h2>ACTIVE FLEET LIST</h2>
+                        <span id="botCountBadge" class="mini-pill mono">0</span>
+                    </div>
+                    <div class="card-head-actions">
+                        <div id="fleetFilterGroup" class="view-toggle" role="group" aria-label="Fleet Status Filter">
+                            <button type="button" class="view-btn filter-btn is-active" data-filter="all">All</button>
+                            <button type="button" class="view-btn filter-btn" data-filter="online">Online</button>
+                            <button type="button" class="view-btn filter-btn" data-filter="offline">Offline</button>
+                        </div>
+                        <div class="view-toggle" role="group" aria-label="Fleet View Mode">
+                            <button type="button" id="gridViewBtn" class="view-btn is-active">5×6 Grid</button>
+                            <button type="button" id="listViewBtn" class="view-btn">List</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5-Column x 6-Row Compact Bot Card Grid -->
+                <div id="botsCardGrid" class="bots-card-grid">
+                    <div class="empty-card">No bots deployed yet. Launch a bot from the left panel.</div>
+                </div>
+
+                <!-- List Table View -->
+                <div id="botsListWrap" class="table-wrap hidden">
+                    <table class="bots-table">
+                        <thead>
+                            <tr>
+                                <th>Bot</th>
+                                <th>Status</th>
+                                <th>Server</th>
+                                <th>Bind IP</th>
+                                <th>Ping / Uptime</th>
+                                <th class="actions-col">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="botsTableBody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Compact LIVE TERMINAL LOGS -->
+            <section class="glass-card terminal-card" data-section="console" aria-label="Live Terminal Logs">
+                <div class="card-head terminal-head">
+                    <div class="section-title-row">
+                        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="#A1A1AA" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6l2.5 2-2.5 2M8 10h3.5"/></svg>
+                        <h2>LIVE TERMINAL</h2>
+                        <select id="logBotSelect" class="log-select" aria-label="Select bot logs">
+                            <option value="">Select a bot...</option>
+                        </select>
+                        <span id="logStreamBadge" class="live-badge hidden">
+                            <span class="pulse-dot"></span> LIVE
+                        </span>
+                    </div>
+                    <div class="terminal-controls">
+                        <input
+                            id="logFilterInput"
+                            type="text"
+                            class="log-filter-input"
+                            placeholder="Filter logs..."
+                            aria-label="Filter terminal logs"
+                        />
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="autoScrollCheckbox" checked />
+                            Auto-scroll
+                        </label>
+                        <button type="button" id="clearLogsBtn" class="btn btn-ghost btn-xs">Clear</button>
+                    </div>
+                </div>
+
+                <form id="broadcastForm" class="broadcast-bar">
+                    <span class="broadcast-badge">
+                        ALL ONLINE <span id="broadcastOnlineCount" class="mono">0 bots</span>
+                    </span>
+                    <input
+                        id="broadcastInput"
+                        type="text"
+                        placeholder="Broadcast message or /command to all online bots..."
+                        disabled
+                    />
+                    <button type="submit" id="broadcastBtn" class="btn btn-cta btn-xs broadcast-btn" disabled>Broadcast All</button>
+                </form>
+
+                <div id="terminalOutput" class="terminal-output">
+                    <div class="terminal-empty">Select a bot and click <strong>Logs</strong> to stream live output.</div>
+                </div>
+
+                <form id="chatForm" class="terminal-input-bar">
+                    <input
+                        id="chatInput"
+                        type="text"
+                        placeholder="Select a bot to send chat or /commands..."
+                        disabled
+                    />
+                    <button type="submit" id="chatSendBtn" class="btn btn-secondary btn-xs" disabled>Send</button>
+                </form>
+                <div id="consoleAlert" class="alert hidden" role="alert"></div>
+            </section>
+
+            <!-- Settings View -->
+            <section class="settings-grid" data-section="settings" aria-label="Settings">
+                <div class="glass-card">
+                    <div class="card-head">
+                        <div>
+                            <span class="eyebrow">GLOBAL TARGET</span>
+                            <h2>Default Server &amp; Client Settings</h2>
+                        </div>
+                        <span class="muted">Saved to <code>/data/settings.json</code></span>
+                    </div>
+                    <form id="defaultServerForm" class="settings-form-stack" autocomplete="off">
+                        <div class="settings-fields-row">
+                            <div class="field">
+                                <label for="defaultHostInput">Default Server Host</label>
+                                <input id="defaultHostInput" type="text" placeholder="e.g. mc.example.com" />
+                            </div>
+                            <div class="field">
+                                <label for="defaultPortInput">Port</label>
+                                <input id="defaultPortInput" type="number" min="1" max="65535" placeholder="25565" />
+                            </div>
+                            <div class="field">
+                                <label for="mcVersionInput">Minecraft Version</label>
+                                <input id="mcVersionInput" type="text" placeholder="1.21.4" required />
+                            </div>
+                            <div class="field">
+                                <label for="botSkinInput">Bot Skin</label>
+                                <input id="botSkinInput" type="text" placeholder="Leave blank to skip /skin set" />
+                            </div>
+                            <div class="field">
+                                <label for="maxBotsPerIpInput">Max Bots / IP</label>
+                                <input id="maxBotsPerIpInput" type="number" min="0" step="1" placeholder="10" required />
+                                <span class="field-hint">0 = Unlimited</span>
+                            </div>
+                        </div>
+                        <div class="settings-actions-row">
+                            <span id="settingsDirtyBadge" class="unsaved-badge hidden">Unsaved changes</span>
+                            <button type="submit" id="saveDefaultBtn" class="btn btn-cta btn-sm settings-save-btn">Save Server &amp; Client Settings</button>
+                        </div>
+                    </form>
+                    <div id="settingsAlert" class="alert hidden" role="alert"></div>
+                </div>
+
+                <div class="glass-card">
+                    <div class="card-head">
+                        <div>
+                            <span class="eyebrow">SECURITY WHITELIST</span>
+                            <h2>TPA &amp; TPA-HERE Trust Manager</h2>
+                        </div>
+                        <span class="muted">Saved to <code>/data/settings.json</code></span>
+                    </div>
+
+                    <div class="tpa-subsection">
+                        <div class="tpa-subhead">
+                            <span class="tpa-subhead-title">GLOBAL TRUST (ALL BOTS)</span>
+                            <span class="tpa-subhead-note">Applies automatically to every bot</span>
+                        </div>
+
+                        <form id="tpaAddForm" class="tpa-add-bar" autocomplete="off">
+                            <div class="tpa-mode-pills" role="radiogroup" aria-label="Target Whitelist">
+                                <label class="tpa-pill-radio">
+                                    <input type="radio" name="tpaMode" value="both" checked />
+                                    <span>Both</span>
+                                </label>
+                                <label class="tpa-pill-radio">
+                                    <input type="radio" name="tpaMode" value="tpa" />
+                                    <span>TPA Only</span>
+                                </label>
+                                <label class="tpa-pill-radio">
+                                    <input type="radio" name="tpaMode" value="tpahere" />
+                                    <span>TPA-HERE Only</span>
+                                </label>
+                            </div>
+                            <div class="tpa-input-row">
+                                <input
+                                    id="tpaPlayerInput"
+                                    type="text"
+                                    placeholder="Enter player username..."
+                                    maxlength="16"
+                                    pattern="[A-Za-z0-9_]{3,16}"
+                                    required
+                                />
+                                <button type="submit" id="tpaAddBtn" class="btn btn-cta tpa-add-btn">+ Add Player</button>
+                            </div>
+                        </form>
+
+                        <div class="tpa-lists-grid">
+                            <div class="tpa-list-box">
+                                <div class="tpa-list-head">
+                                    <span class="tpa-list-title">Global TPA Trust List</span>
+                                    <span id="tpaCountBadge" class="mini-pill mono">0</span>
+                                </div>
+                                <div id="tpaListContainer" class="tpa-pill-list"></div>
+                            </div>
+
+                            <div class="tpa-list-box">
+                                <div class="tpa-list-head">
+                                    <span class="tpa-list-title">Global TPA-HERE Trust List</span>
+                                    <span id="tpahereCountBadge" class="mini-pill mono">0</span>
+                                </div>
+                                <div id="tpahereListContainer" class="tpa-pill-list"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="tpa-subsection tpa-perbot-section">
+                        <div class="tpa-subhead">
+                            <div>
+                                <span class="tpa-subhead-title">PER-BOT TPA &amp; TPA-HERE PERMISSIONS</span>
+                                <span class="tpa-subhead-note">+ Global players are merged live with each bot's list</span>
+                            </div>
+                            <label class="switch-row perbot-filter-toggle">
+                                <span class="switch">
+                                    <input type="checkbox" id="perBotOnlineOnly" />
+                                    <span class="slider-toggle"></span>
+                                </span>
+                                <span>Online Only</span>
+                            </label>
+                        </div>
+
+                        <div class="perbot-table-wrap">
+                            <table class="perbot-table" aria-label="Per-Bot TPA Permissions">
+                                <thead>
+                                    <tr>
+                                        <th>Bot Name</th>
+                                        <th>TPA Allowed</th>
+                                        <th>TPA-HERE Allowed</th>
+                                        <th>Add Player</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="perBotTpaBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div id="botSettingsAlert" class="alert hidden" role="alert"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Mobile Fixed Bottom Navigation Bar (< 768px) -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+        <button type="button" class="mobile-nav-btn is-active" data-view="dashboard">Dashboard</button>
+        <button type="button" class="mobile-nav-btn" data-view="console">Console</button>
+        <button type="button" class="mobile-nav-btn" data-view="settings">Settings</button>
+    </nav>
+
+    <!-- Start / Override Modal -->
+    <div id="startModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="startModalTitle">
+        <div class="glass-card modal-card">
+            <h3 id="startModalTitle">Start Bot</h3>
+            <p id="startModalDesc" class="muted"></p>
+            <form id="startModalForm" class="modal-form">
+                <div class="field">
+                    <span class="field-label">Account Type</span>
+                    <div id="modalAuthToggle" class="auth-toggle" role="group" aria-label="Account Type">
+                        <button type="button" class="auth-toggle-btn is-active" data-auth="offline" aria-pressed="true">Offline (Cracked)</button>
+                        <button type="button" class="auth-toggle-btn" data-auth="microsoft" aria-pressed="false">Microsoft (Premium)</button>
+                    </div>
+                    <span id="modalMsaHelper" class="field-hint hidden">You'll get a one-time microsoft.com/link code in the bot's Console.</span>
+                </div>
+                <div id="modalPasswordField" class="field">
+                    <label for="modalPasswordInput">AuthMe Password</label>
+                    <input id="modalPasswordInput" type="password" placeholder="Enter bot password" />
+                    <label class="checkbox-label remember-check">
+                        <input type="checkbox" id="modalRememberCheckbox" checked />
+                        Remember password locally (encrypted)
+                    </label>
+                </div>
+                <div class="modal-server-row">
+                    <div class="field">
+                        <label for="modalHostInput">Server Host</label>
+                        <input id="modalHostInput" type="text" placeholder="mc.example.com" required />
+                    </div>
+                    <div class="field">
+                        <label for="modalPortInput">Port</label>
+                        <input id="modalPortInput" type="number" min="1" max="65535" placeholder="25565" required />
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="modalBindIpSelect">Bind IP</label>
+                    <select id="modalBindIpSelect"></select>
+                </div>
+                <div id="modalError" class="alert alert-error hidden"></div>
+                <div class="modal-actions">
+                    <button type="button" id="modalCancelBtn" class="btn btn-ghost">Cancel</button>
+                    <button type="submit" class="btn btn-cta">Start Bot</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# Secrets & environment
+# added env for reference pls dont add if you share this code to others 
+
+# Persistent runtime data & logs
+data/
+/data/
+*.log
+death_log.txt
+
+# Dependencies & OS files
+node_modules/
+npm-debug.log*
+.DS_Store
+Thumbs.db
