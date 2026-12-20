@@ -3,6 +3,7 @@
 const mineflayer = require("mineflayer");
 const { pathfinder, Movements, goals } = require("mineflayer-pathfinder");
 const { processNbtMessage } = require("prismarine-chat");
+const prismarineRegistry = require("prismarine-registry");
 const fs = require("fs");
 const path = require("path");
 const net = require("net");
@@ -43,6 +44,17 @@ console.info = (...args) => {
 console.warn = (...args) => {
     if (!isChunkSpam(args)) originalConsoleWarn(...args);
 };
+
+// UNCAUGHT EXCEPTION GUARD (ignore unsupported 1.21.4 chat format packets)
+process.on("uncaughtException", (err) => {
+    const msg = err && typeof err.message === "string" ? err.message : String(err || "");
+    if (msg.includes("unknown chat format code")) {
+        console.warn(`[BOT] Ignored unsupported chat packet: ${msg}`);
+        return;
+    }
+    console.error("[BOT] Uncaught exception:", err && err.stack ? err.stack : err);
+    process.exit(1);
+});
 
 // HELPERS
 function parseTrustList(envValue, fallback) {
@@ -369,28 +381,71 @@ function connectBot() {
 }
 
 // RAW JSON CHAT TEXT PARSER
+let mcLang = {};
+try {
+    mcLang = prismarineRegistry(MC_VERSION)?.language || {};
+} catch {
+    mcLang = {};
+}
+
+function formatTranslation(template, withArgs = []) {
+    let i = 0;
+    return String(template).replace(/%(?:(\d+)\$)?(s|%)/g, (match, indexStr) => {
+        if (match === "%%") return "%";
+        const idx = indexStr ? parseInt(indexStr, 10) - 1 : i++;
+        return withArgs[idx] !== undefined ? withArgs[idx] : "";
+    });
+}
+
 function extractFullChatText(node) {
     function appendChunk(acc, chunk) {
         if (!chunk) return acc;
         if (!acc) return chunk;
-        if (!/[\s\[(<{]$/.test(acc) && !/^[\s\])}>,.;:?]/.test(chunk)) {
+        if (!/[\s\[(<{]$/.test(acc) && !/^[\s\])}>,.;:?']/.test(chunk)) {
             return `${acc} ${chunk}`;
         }
         return acc + chunk;
     }
 
     function traverse(part) {
-        if (!part) return "";
-        if (typeof part === "string") return part;
+        if (part === null || part === undefined) return "";
+        if (typeof part === "string" || typeof part === "number") return String(part);
         if (typeof part !== "object") return String(part);
         const src = part.json && typeof part.json === "object" ? part.json : part;
-        let out = typeof src.text === "string" ? src.text : "";
+        let out = "";
+
+        if (typeof src.text === "string" || typeof src.text === "number") {
+            out = String(src.text);
+        } else if (typeof src[""] === "string" || typeof src[""] === "number") {
+            out = String(src[""]);
+        } else if (typeof src.translate === "string") {
+            const withArgs = Array.isArray(src.with) ? src.with.map(traverse) : [];
+            let format = Object.hasOwn(mcLang, src.translate) ? mcLang[src.translate] : null;
+            if (format === null && typeof src.fallback === "string") {
+                format = src.fallback;
+            }
+            if (format === null) {
+                format = src.translate;
+            }
+            if (format === src.translate && !/%(?:\d+\$)?s/.test(format) && withArgs.length > 0) {
+                out = [format, ...withArgs.filter(Boolean)].join(" ");
+            } else {
+                out = formatTranslation(format, withArgs);
+            }
+        } else if (typeof src.selector === "string") {
+            out = src.selector;
+        } else if (typeof src.keybind === "string") {
+            out = src.keybind;
+        } else if (src.score && typeof src.score === "object" && src.score.name && src.score.objective) {
+            out = `<score:${src.score.name}:${src.score.objective}>`;
+        }
+
         if (Array.isArray(src.extra)) {
             for (const child of src.extra) {
                 out = appendChunk(out, traverse(child));
             }
         }
-        if (Array.isArray(src.with)) {
+        if (typeof src.translate !== "string" && Array.isArray(src.with)) {
             for (const child of src.with) {
                 out = appendChunk(out, traverse(child));
             }
@@ -409,6 +464,61 @@ function extractFullChatText(node) {
         .replace(/\r?\n/g, " ")
         .replace(/\s+/g, " ")
         .trim();
+}
+
+function extractTpaMetadata(node) {
+    const clickCommands = [];
+    const translateKeys = [];
+    const hoverTexts = [];
+    const candidateNames = [];
+
+    function scan(part) {
+        if (!part || typeof part !== "object") return;
+        const src = part.json && typeof part.json === "object" ? part.json : part;
+
+        if (typeof src.translate === "string" && src.translate.trim()) {
+            translateKeys.push(src.translate.trim());
+        }
+
+        const click = src.clickEvent || src.click_event;
+        if (click && typeof click === "object" && typeof click.value === "string") {
+            if (!click.action || click.action === "run_command" || click.action === "suggest_command") {
+                clickCommands.push(click.value.trim());
+            }
+        }
+
+        const hover = src.hoverEvent || src.hover_event;
+        if (hover && typeof hover === "object") {
+            const payload = hover.contents !== undefined ? hover.contents : hover.value;
+            if (payload !== undefined) {
+                const hText = extractFullChatText(payload);
+                if (hText) hoverTexts.push(hText);
+            }
+        }
+
+        if (Array.isArray(src.with)) {
+            for (const child of src.with) {
+                const argText = extractFullChatText(child);
+                if (/^[A-Za-z0-9_]{3,16}$/.test(argText)) {
+                    candidateNames.push(argText);
+                }
+                scan(child);
+            }
+        }
+        if (Array.isArray(src.extra)) {
+            for (const child of src.extra) {
+                scan(child);
+            }
+        }
+    }
+
+    scan(node);
+    return {
+        clickCommands,
+        translateKeys,
+        hoverText: hoverTexts.join(" "),
+        candidateNames,
+    };
 }
 
 // AUTHME + SKIN
@@ -900,26 +1010,63 @@ function setupIncomingTpaAutoAccept(botInstance) {
         if (!text) return;
 
         const requestToThemMatch = text.match(
-            /(?:^|\s)([A-Za-z0-9_]{1,16})\s+wants to teleport you to them\b/i
+            /(?:^|\s)([A-Za-z0-9_]{1,16})\s+(?:wants to teleport you to them|wants you to teleport to them|has requested that you teleport to them)\b/i
         );
         const requestToBotMatch = text.match(
-            /(?:^|\s)([A-Za-z0-9_]{1,16})\s+wants to be teleport(?:ed)? to you\b/i
+            /(?:^|\s)([A-Za-z0-9_]{1,16})\s+(?:wants to be teleport(?:ed)? to you|has requested to teleport to you)\b/i
         );
 
-        if (!requestToThemMatch && !requestToBotMatch) return;
-
-        let requester;
-        let relevantTrustList;
-        let requestType;
+        let requester = null;
+        let relevantTrustList = null;
+        let requestType = null;
+        let requireBothTrust = false;
 
         if (requestToThemMatch) {
             requester = requestToThemMatch[1];
             relevantTrustList = config.tpahereSet;
             requestType = "TPA-HERE";
-        } else {
+        } else if (requestToBotMatch) {
             requester = requestToBotMatch[1];
             relevantTrustList = config.tpaSet;
             requestType = "TPA";
+        } else if (position === "system") {
+            // Fallback for custom translation-key TPA prompts with clickable /tpaccept buttons
+            const meta = extractTpaMetadata(jsonMsg);
+            const acceptCmd = meta.clickCommands.find((cmd) =>
+                /^\/(?:tpaccept|tpyes)(?:\s+[A-Za-z0-9_]{1,16})?$/i.test(cmd)
+            );
+            if (!acceptCmd) return;
+
+            const cmdTargetMatch = acceptCmd.match(/^\/(?:tpaccept|tpyes)\s+([A-Za-z0-9_]{3,16})$/i);
+            const textNameMatch = text.match(/^([A-Za-z0-9_]{3,16})\b/);
+            requester =
+                (cmdTargetMatch && cmdTargetMatch[1]) ||
+                meta.candidateNames.find(
+                    (n) => !/^(?:accept|decline|deny|yes|no|click|here)$/i.test(n)
+                ) ||
+                (textNameMatch && textNameMatch[1]) ||
+                null;
+
+            if (!requester) return;
+
+            const combinedContext = `${text} ${meta.translateKeys.join(" ")} ${meta.hoverText}`.toLowerCase();
+            if (/(?:^|[\s._-])tpa[-_]?here(?:$|[\s._-])|teleport you to them|teleport to them/.test(combinedContext)) {
+                relevantTrustList = config.tpahereSet;
+                requestType = "TPA-HERE";
+            } else if (/teleport to you|be teleported to you/.test(combinedContext)) {
+                relevantTrustList = config.tpaSet;
+                requestType = "TPA";
+            } else {
+                // Unknown wording (e.g. resource-pack key): only accept if trusted for BOTH
+                requireBothTrust = true;
+                requestType = "TPA/TPA-HERE";
+            }
+
+            console.log(
+                `[TPA-DEBUG] System TPA fallback matched requester="${requester}" type="${requestType}" text="${text}"`
+            );
+        } else {
+            return;
         }
 
         if (position !== "system") {
@@ -929,7 +1076,11 @@ function setupIncomingTpaAutoAccept(botInstance) {
             return;
         }
 
-        if (!isTrusted(requester, relevantTrustList)) {
+        const trusted = requireBothTrust
+            ? isTrusted(requester, config.tpaSet) && isTrusted(requester, config.tpahereSet)
+            : isTrusted(requester, relevantTrustList);
+
+        if (!trusted) {
             console.log(
                 `[SECURITY] BLOCKED: ${requester} is not in ${requestType} whitelist.`
             );
@@ -947,7 +1098,11 @@ function setupIncomingTpaAutoAccept(botInstance) {
 
         if (now - previousTime < 5000) return;
 
-        if (!isTrusted(requester, relevantTrustList)) {
+        const stillTrusted = requireBothTrust
+            ? isTrusted(requester, config.tpaSet) && isTrusted(requester, config.tpahereSet)
+            : isTrusted(requester, relevantTrustList);
+
+        if (!stillTrusted) {
             console.log(`[SECURITY] SECOND CHECK BLOCKED: ${requester}.`);
             return;
         }
