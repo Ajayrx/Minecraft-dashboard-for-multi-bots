@@ -1,5 +1,44 @@
 "use strict";
 
+// PATCH PRISMARINE-CHAT BEFORE MINEFLAYER LOADS IT
+// prismarine-chat returns a new ChatMessage class on each loader(registry) call,
+// so wrapping the cached module export ensures mineflayer's bot.registry instance
+// also gets the safe ChatMessage.fromNetwork wrapper.
+const prismarineChatPath = require.resolve("prismarine-chat");
+const rawPrismarineChat = require(prismarineChatPath);
+if (!rawPrismarineChat.__safeFromNetworkPatched) {
+    const wrappedPrismarineChat = function (registryOrVersion) {
+        const ChatMessage = rawPrismarineChat(registryOrVersion);
+        if (
+            ChatMessage &&
+            typeof ChatMessage.fromNetwork === "function" &&
+            !ChatMessage.__safeFromNetworkPatched
+        ) {
+            const origFromNetwork = ChatMessage.fromNetwork.bind(ChatMessage);
+            ChatMessage.fromNetwork = function (type, params) {
+                try {
+                    return origFromNetwork(type, params);
+                } catch (err) {
+                    if (
+                        err &&
+                        typeof err.message === "string" &&
+                        err.message.includes("unknown chat format code")
+                    ) {
+                        return new ChatMessage("");
+                    }
+                    throw err;
+                }
+            };
+            ChatMessage.__safeFromNetworkPatched = true;
+        }
+        return ChatMessage;
+    };
+    Object.assign(wrappedPrismarineChat, rawPrismarineChat);
+    wrappedPrismarineChat.__safeFromNetworkPatched = true;
+    require.cache[prismarineChatPath].exports = wrappedPrismarineChat;
+}
+require("prismarine-chat")("1.21.4");
+
 const mineflayer = require("mineflayer");
 const { pathfinder, Movements, goals } = require("mineflayer-pathfinder");
 const { processNbtMessage } = require("prismarine-chat");
@@ -322,6 +361,8 @@ function connectBot() {
             username: config.username,
             version: MC_VERSION,
             auth: BOT_AUTH,
+            checkTimeoutInterval: 60000,
+            keepAlive: true,
             connect: (client) => {
                 dns.resolveSrv(`_minecraft._tcp.${MC_HOST}`, (err, records) => {
                     const targetHost =
