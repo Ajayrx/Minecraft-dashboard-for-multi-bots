@@ -84,11 +84,17 @@ console.warn = (...args) => {
     if (!isChunkSpam(args)) originalConsoleWarn(...args);
 };
 
-// UNCAUGHT EXCEPTION GUARD (ignore unsupported 1.21.4 chat format packets)
+// UNCAUGHT EXCEPTION GUARD (ignore unsupported 1.21.4 chat format packets & stray ECONNRESET)
 process.on("uncaughtException", (err) => {
+    const code = err && typeof err.code === "string" ? err.code : "";
     const msg = err && typeof err.message === "string" ? err.message : String(err || "");
     if (msg.includes("unknown chat format code")) {
         console.warn(`[BOT] Ignored unsupported chat packet: ${msg}`);
+        return;
+    }
+    if (code === "ECONNRESET" || msg.toUpperCase().includes("ECONNRESET")) {
+        const name = (process.env.BOT_USERNAME || "bot").trim() || "bot";
+        console.warn(`[BOT] ${name} connection reset by server (ECONNRESET)`);
         return;
     }
     console.error("[BOT] Uncaught exception:", err && err.stack ? err.stack : err);
@@ -175,9 +181,10 @@ if (!Number.isInteger(MC_PORT) || MC_PORT < 1 || MC_PORT > 65535) {
 }
 
 // CONNECTION SETTINGS
-const RECONNECT_DELAY_MS = 10000;
-const RATE_LIMIT_DELAY_MS = 10000;
+const RECONNECT_DELAY_MS = 15000;
+const RATE_LIMIT_DELAY_MS = 15000;
 const CONNECTION_ALLOWED_REJOIN_DELAY_MS = 10000;
+const CONNECTION_FAILED_BACKOFF_MS = [60000, 90000, 120000];
 const CONNECTION_ATTEMPT_TIMEOUT_MS = 30000;
 const ADJACENT_OFFSETS = [
     [0, 0, -1],
@@ -211,6 +218,7 @@ const state = {
 
     connectionAllowed: false,
     expectedDisconnect: false,
+    connectionFailedAttempts: 0,
 
     acceptedTpaRequests: new Map(),
     pingTimer: null,
@@ -1468,6 +1476,18 @@ function extractKickReason(reason) {
         if (!reason) return "Unknown";
 
         if (typeof reason === "object") {
+            if (
+                reason.type &&
+                reason.value !== undefined &&
+                typeof processNbtMessage === "function"
+            ) {
+                try {
+                    const normalizedJson = processNbtMessage(reason);
+                    if (normalizedJson) {
+                        return extractKickReason(JSON.parse(normalizedJson));
+                    }
+                } catch {}
+            }
             let output = "";
             if (typeof reason.text === "string") output += reason.text;
             if (Array.isArray(reason.extra)) {
@@ -1574,6 +1594,7 @@ function setupBotEvents(botInstance, attemptId) {
         state.connected = true;
         state.connectionAllowed = false;
         state.expectedDisconnect = false;
+        state.connectionFailedAttempts = 0;
         clearConnectionTimer();
 
         // Offline-mode bots cannot produce valid Mojang chat signatures; ensure signing stays disabled
@@ -1616,6 +1637,13 @@ function setupBotEvents(botInstance, attemptId) {
         clearConnectionTimer();
         clearPingTimer();
 
+        let rawKickStr = "";
+        try {
+            rawKickStr = typeof reason === "string" ? reason : JSON.stringify(reason || "");
+        } catch {
+            rawKickStr = String(reason || "");
+        }
+
         const kickText =
             extractKickReason(reason)
                 .replace(/§[0-9a-fk-or]/gi, "")
@@ -1627,6 +1655,7 @@ function setupBotEvents(botInstance, attemptId) {
         console.log(`[BOT] ${config.username} kicked: ${kickText}`);
 
         const lowerKickText = kickText.toLowerCase();
+        const lowerRawKick = rawKickStr.toLowerCase();
 
         // CONNECTION ALLOWED
         const connectionAllowed =
@@ -1635,9 +1664,30 @@ function setupBotEvents(botInstance, attemptId) {
                 lowerKickText.includes("rejoin to connect"));
 
         if (connectionAllowed) {
+            state.connectionFailedAttempts = 0;
             if (state.bot === botInstance) state.bot = null;
             state.connectionAllowed = true;
             sendStatus("Connecting", "Connection allowed; rejoining...");
+            return;
+        }
+
+        // CONNECTION FAILED (anti-bot/proxy cooldown: back off 60s -> 90s -> 120s max)
+        if (
+            lowerKickText.includes("connection failed") ||
+            lowerRawKick.includes("connection failed")
+        ) {
+            const backoffIdx = Math.min(
+                state.connectionFailedAttempts,
+                CONNECTION_FAILED_BACKOFF_MS.length - 1
+            );
+            const delayMs = CONNECTION_FAILED_BACKOFF_MS[backoffIdx];
+            state.connectionFailedAttempts += 1;
+            if (state.bot === botInstance) state.bot = null;
+            sendStatus(
+                "Connecting",
+                `Connection failed kick; backing off ${delayMs / 1000}s...`
+            );
+            scheduleReconnect(delayMs);
             return;
         }
 
@@ -1666,12 +1716,26 @@ function setupBotEvents(botInstance, attemptId) {
         state.isConnecting = false;
         clearConnectionTimer();
 
+        const isEconnReset =
+            error &&
+            (error.code === "ECONNRESET" ||
+                String(error.message || "").toLowerCase().includes("econnreset"));
+
+        if (isEconnReset) {
+            console.log(`[BOT] ${config.username} connection reset by server (ECONNRESET)`);
+            if (!state.expectedDisconnect && !state.reconnectTimer && !state.connected) {
+                sendStatus("Connecting", "Connection reset (ECONNRESET); reconnecting...");
+                scheduleReconnect(RECONNECT_DELAY_MS);
+            }
+            return;
+        }
+
         if (isExpectedSocketError(error)) return;
 
-        console.error(`[BOT] ${config.username} error: ${error.message}`);
-        sendStatus("Error", error.message);
+        console.error(`[BOT] ${config.username} error: ${error?.message || error}`);
+        sendStatus("Error", error?.message || String(error));
 
-        if (!state.connected) {
+        if (!state.connected && !state.expectedDisconnect && !state.reconnectTimer) {
             scheduleReconnect(RECONNECT_DELAY_MS);
         }
     });
