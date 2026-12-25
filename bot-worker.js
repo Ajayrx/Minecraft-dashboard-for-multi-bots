@@ -215,6 +215,9 @@ const state = {
 
     deathPending: false,
     skinSet: false,
+    authSent: false,
+    authenticating: false,
+    authTimer: null,
 
     connectionAllowed: false,
     expectedDisconnect: false,
@@ -308,7 +311,7 @@ function isExpectedSocketError(error) {
     return Boolean(state.expectedDisconnect || state.connectionAllowed || state.shuttingDown);
 }
 
-// CLEAR CONNECTION TIMER
+// CONNECTION TIMER HELPERS
 function clearConnectionTimer() {
     if (state.connectionTimer) {
         clearTimeout(state.connectionTimer);
@@ -316,25 +319,7 @@ function clearConnectionTimer() {
     }
 }
 
-// CREATE BOT (SRV-aware + async TCP connect handshake + optional localAddress binding)
-function connectBot() {
-    if (state.shuttingDown || state.isConnecting || state.connected) {
-        return;
-    }
-
-    state.isConnecting = true;
-    state.connected = false;
-    state.skinSet = false;
-    state.connectionAllowed = false;
-    state.expectedDisconnect = false;
-    state.connectionAttemptId += 1;
-    const attemptId = state.connectionAttemptId;
-
-    sendStatus("Connecting");
-    console.log(
-        `[BOT] Connecting ${config.username} -> ${MC_HOST}:${MC_PORT} (MC ${MC_VERSION}, auth=${BOT_AUTH}) via ${DISPLAY_IP}...`
-    );
-
+function armConnectionTimer(attemptId, timeoutMs = CONNECTION_ATTEMPT_TIMEOUT_MS) {
     clearConnectionTimer();
     state.connectionTimer = setTimeout(() => {
         if (
@@ -347,6 +332,7 @@ function connectBot() {
 
         console.log(`[QUEUE] ${config.username} connection attempt timed out.`);
         state.isConnecting = false;
+        state.authenticating = false;
         state.expectedDisconnect = true;
 
         if (state.bot) {
@@ -358,7 +344,39 @@ function connectBot() {
 
         sendStatus("Error", "Connection attempt timed out");
         scheduleReconnect(RECONNECT_DELAY_MS);
-    }, CONNECTION_ATTEMPT_TIMEOUT_MS);
+    }, timeoutMs);
+}
+
+function clearAuthTimer() {
+    if (state.authTimer) {
+        clearTimeout(state.authTimer);
+        state.authTimer = null;
+    }
+}
+
+// CREATE BOT (SRV-aware + async TCP connect handshake + optional localAddress binding)
+function connectBot() {
+    if (state.shuttingDown || state.isConnecting || state.connected) {
+        return;
+    }
+
+    state.isConnecting = true;
+    state.connected = false;
+    state.skinSet = false;
+    state.authSent = false;
+    state.authenticating = false;
+    clearAuthTimer();
+    state.connectionAllowed = false;
+    state.expectedDisconnect = false;
+    state.connectionAttemptId += 1;
+    const attemptId = state.connectionAttemptId;
+
+    sendStatus("Connecting");
+    console.log(
+        `[BOT] Connecting ${config.username} -> ${MC_HOST}:${MC_PORT} (MC ${MC_VERSION}, auth=${BOT_AUTH}) via ${DISPLAY_IP}...`
+    );
+
+    armConnectionTimer(attemptId, CONNECTION_ATTEMPT_TIMEOUT_MS);
 
     let botInstance;
 
@@ -570,8 +588,12 @@ function extractTpaMetadata(node) {
     };
 }
 
-// AUTHME + SKIN
-function setupAuthHandling(botInstance) {
+// CHAT LOGGER + AUTHME + SKIN (runs directly inside the [CHAT:system] listener before spawn)
+function setupChatAndAuthHandling(botInstance, attemptId) {
+    state.authSent = false;
+    state.authenticating = false;
+    clearAuthTimer();
+
     function setSkinOnce() {
         if (!BOT_SKIN || state.skinSet) return;
         state.skinSet = true;
@@ -592,73 +614,94 @@ function setupAuthHandling(botInstance) {
         }, 2500);
     }
 
-    botInstance.on("message", (jsonMsg) => {
-        const text = extractFullChatText(jsonMsg);
-        if (!text) return;
-        const lowerText = text.toLowerCase();
-
-        // REGISTER & LOGIN (offline/cracked AuthMe only; skipped for Microsoft accounts)
-        if (BOT_AUTH !== "microsoft") {
-            if (
-                lowerText.includes("please register using") ||
-                lowerText.includes("please register")
-            ) {
-                console.log(`[${config.username}] AuthMe registration requested.`);
-                if (!config.password) {
-                    console.warn(`[${config.username}] No BOT_PASSWORD set; cannot register.`);
-                    return;
-                }
-
-                try {
-                    botInstance.chat(`/register ${config.password} ${config.password}`);
-                } catch (error) {
-                    if (!isExpectedSocketError(error)) {
-                        console.error(`[${config.username}] Register error: ${error.message}`);
-                    }
-                }
-                return;
-            }
-
-            if (
-                lowerText.includes("/login <password>") ||
-                lowerText.includes("please login") ||
-                lowerText.includes("please log in")
-            ) {
-                console.log(`[${config.username}] AuthMe login requested.`);
-                if (!config.password) {
-                    console.warn(`[${config.username}] No BOT_PASSWORD set; cannot log in.`);
-                    return;
-                }
-
-                try {
-                    botInstance.chat(`/login ${config.password}`);
-                    setSkinOnce();
-                } catch (error) {
-                    if (!isExpectedSocketError(error)) {
-                        console.error(`[${config.username}] Login error: ${error.message}`);
-                    }
-                }
-                return;
-            }
-        }
-
-        // DEATH MESSAGE
-        if (
-            state.deathPending &&
-            lowerText.includes(config.username.toLowerCase())
-        ) {
-            logDeath(config.username, text.trim());
-            state.deathPending = false;
-        }
-    });
-}
-
-// CHAT LOGGER (Raw JSON parser preserves full nested [pm] text)
-function setupChatLogger(botInstance) {
     botInstance.on("message", (jsonMsg, position) => {
         const text = extractFullChatText(jsonMsg);
         if (!text) return;
         console.log(`[CHAT:${position}] ${text}`);
+
+        // DEATH MESSAGE
+        if (
+            state.deathPending &&
+            text.toLowerCase().includes(config.username.toLowerCase())
+        ) {
+            logDeath(config.username, text.trim());
+            state.deathPending = false;
+        }
+
+        // REGISTER & LOGIN (offline/cracked AuthMe only; fires right next to [CHAT:system] even before spawn)
+        if (BOT_AUTH === "microsoft") return;
+        if (state.shuttingDown || state.bot !== botInstance) return;
+        if (position === "chat") return;
+
+        const cleanMsg = text.replace(/§[0-9a-fk-or]/gi, "").replace(/\s+/g, " ").trim();
+        const authPassword = config.password || process.env.BOT_PASSWORD || "";
+        console.log(
+            "[AUTH-DEBUG] Checking msg:",
+            cleanMsg,
+            "| authSent:",
+            state.authSent,
+            "| hasPassword:",
+            Boolean(authPassword)
+        );
+
+        const lowerMsg = cleanMsg.toLowerCase();
+        const isRegisterPrompt =
+            lowerMsg.includes("/register") ||
+            lowerMsg.includes("create your account") ||
+            lowerMsg.includes("please register");
+        const isLoginPrompt =
+            !isRegisterPrompt &&
+            (lowerMsg.includes("/login") ||
+                lowerMsg.includes("please login") ||
+                lowerMsg.includes("please log in"));
+
+        if (!isRegisterPrompt && !isLoginPrompt) return;
+
+        // Extend [QUEUE] timeout and mark authenticating so the worker isn't killed mid-auth before spawn
+        if (!state.connected && state.connectionAttemptId === attemptId && !state.authenticating) {
+            state.authenticating = true;
+            console.log(`[QUEUE] ${config.username} auth prompt received; extending connection timeout to 60s.`);
+            armConnectionTimer(attemptId, 60000);
+            sendStatus("Connecting", "Authenticating...");
+        }
+
+        if (state.authSent) return;
+
+        if (!authPassword) {
+            state.authSent = true;
+            console.warn(
+                `[AUTH] Warning: BOT_PASSWORD is empty or undefined for ${config.username}; cannot send ${isRegisterPrompt ? "/register" : "/login"}.`
+            );
+            return;
+        }
+
+        state.authSent = true;
+        clearAuthTimer();
+        state.authTimer = setTimeout(() => {
+            state.authTimer = null;
+            if (state.shuttingDown || state.bot !== botInstance) {
+                return;
+            }
+
+            try {
+                if (isRegisterPrompt) {
+                    console.log(`[AUTH] Sending /register for ${config.username}...`);
+                    botInstance.chat(`/register ${authPassword} ${authPassword}`);
+                    setSkinOnce();
+                } else {
+                    console.log(`[AUTH] Sending /login for ${config.username}...`);
+                    botInstance.chat(`/login ${authPassword}`);
+                    setSkinOnce();
+                }
+            } catch (error) {
+                state.authSent = false;
+                if (!isExpectedSocketError(error)) {
+                    console.error(
+                        `[AUTH] ${config.username} ${isRegisterPrompt ? "register" : "login"} error: ${error.message}`
+                    );
+                }
+            }
+        }, 500);
     });
 }
 
@@ -1579,8 +1622,7 @@ function setupPublicChatDebugListener(botInstance) {
 
 // BOT EVENTS
 function setupBotEvents(botInstance, attemptId) {
-    setupAuthHandling(botInstance);
-    setupChatLogger(botInstance);
+    setupChatAndAuthHandling(botInstance, attemptId);
     setupIncomingTpaAutoAccept(botInstance);
     setupCommandListener(botInstance);
     setupAutoRespawn(botInstance);
@@ -1591,6 +1633,7 @@ function setupBotEvents(botInstance, attemptId) {
         if (state.shuttingDown || state.connectionAttemptId !== attemptId) return;
 
         state.isConnecting = false;
+        state.authenticating = false;
         state.connected = true;
         state.connectionAllowed = false;
         state.expectedDisconnect = false;
@@ -1632,8 +1675,11 @@ function setupBotEvents(botInstance, attemptId) {
 
         stopAllTasks(botInstance);
         state.isConnecting = false;
+        state.authenticating = false;
         state.connected = false;
+        state.authSent = false;
         state.expectedDisconnect = true;
+        clearAuthTimer();
         clearConnectionTimer();
         clearPingTimer();
 
@@ -1746,7 +1792,10 @@ function setupBotEvents(botInstance, attemptId) {
 
         stopAllTasks(botInstance);
         state.isConnecting = false;
+        state.authenticating = false;
         state.connected = false;
+        state.authSent = false;
+        clearAuthTimer();
         clearConnectionTimer();
         clearPingTimer();
 
@@ -1841,6 +1890,7 @@ function shutdown() {
     state.shuttingDown = true;
     state.isConnecting = false;
     state.connected = false;
+    state.authSent = false;
     state.connectionAllowed = false;
     state.expectedDisconnect = true;
 
@@ -1852,6 +1902,7 @@ function shutdown() {
         state.reconnectTimer = null;
     }
 
+    clearAuthTimer();
     clearConnectionTimer();
     clearPingTimer();
     stopAllTasks(state.bot);
